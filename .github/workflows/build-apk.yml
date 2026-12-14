@@ -5,6 +5,7 @@ on:
     paths:
       - "home_quest/**"
       - ".github/workflows/build-apk.yml"
+      - ".github/homequest-debug.keystore.b64"
   workflow_dispatch:
 
 jobs:
@@ -16,6 +17,11 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      - name: Restore stable debug signing key
+        run: |
+          mkdir -p "$HOME/.android"
+          base64 --decode .github/homequest-debug.keystore.b64 > "$HOME/.android/debug.keystore"
+          chmod 600 "$HOME/.android/debug.keystore"
       - name: Install Gradle
         run: |
           curl -L https://services.gradle.org/distributions/gradle-8.9-bin.zip -o /tmp/gradle.zip
