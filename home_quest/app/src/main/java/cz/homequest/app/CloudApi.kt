@@ -51,17 +51,6 @@ object CloudApi {
         }
 
     suspend fun ensureSession(context: Context): String {
-        val existing = token(context)
-        if (!existing.isNullOrBlank()) {
-            val user = prefs(context).getString("user", null)
-            if (!user.isNullOrBlank()) return user
-            try {
-                val me = JSONObject(raw(context, "GET", "/auth/v1/user"))
-                val id = me.optString("id")
-                prefs(context).edit().putString("user", id).apply()
-                return id
-            } catch (_: Exception) { }
-        }
         val refresh = prefs(context).getString("refresh", null)
         if (!refresh.isNullOrBlank()) {
             try {
@@ -69,6 +58,14 @@ object CloudApi {
                     JSONObject().put("refresh_token", refresh).toString(), KEY))
                 saveSession(context, refreshed)
                 return refreshed.getJSONObject("user").getString("id")
+            } catch (_: Exception) { }
+        }
+        if (!token(context).isNullOrBlank()) {
+            try {
+                val me = JSONObject(raw(context, "GET", "/auth/v1/user"))
+                val id = me.optString("id")
+                prefs(context).edit().putString("user", id).apply()
+                return id
             } catch (_: Exception) { }
         }
         val created = JSONObject(raw(context, "POST", "/auth/v1/signup", JSONObject().put("data", JSONObject()).toString(), KEY))
