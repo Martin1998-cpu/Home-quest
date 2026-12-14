@@ -23,6 +23,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -31,8 +33,9 @@ private val Panel = Color(0xFF1B2342)
 private val Pink = Color(0xFFFF6B9A)
 private val Soft = Color(0xFFE9EAF3)
 private val Muted = Color(0xFFAAB0C8)
+private val Green = Color(0xFF76D7A5)
 
-data class Quest(val id: Long, val title: String, val note: String, val place: String, val done: Boolean = false)
+data class Quest(val id: String, val title: String, val note: String, val place: String, val done: Boolean = false)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -43,35 +46,117 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private fun readLocal(context: android.content.Context): List<Quest> {
+    return try {
+        val raw = context.getSharedPreferences("home_quest_local", 0).getString("quests", "[]") ?: "[]"
+        val array = JSONArray(raw)
+        (0 until array.length()).map { i ->
+            val item = array.getJSONObject(i)
+            Quest(item.optString("id", System.currentTimeMillis().toString() + i),
+                item.optString("title"), item.optString("note"), item.optString("place"), item.optBoolean("done"))
+        }
+    } catch (_: Exception) { emptyList() }
+}
+
+private fun saveLocal(context: android.content.Context, quests: List<Quest>) {
+    val array = JSONArray()
+    quests.forEach { q ->
+        array.put(JSONObject().put("id", q.id).put("title", q.title).put("note", q.note)
+            .put("place", q.place).put("done", q.done))
+    }
+    context.getSharedPreferences("home_quest_local", 0).edit().putString("quests", array.toString()).apply()
+}
+
+private fun cloudQuests(array: JSONArray): List<Quest> {
+    return (0 until array.length()).map { i ->
+        val item = array.getJSONObject(i)
+        Quest(item.optString("id"), item.optString("title"), item.optString("description"),
+            item.optString("location"), item.optBoolean("completed"))
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeQuestApp() {
     val context = LocalContext.current
-    val prefs = remember { context.getSharedPreferences("home_quest_local", 0) }
-    val quests = remember {
-        mutableStateListOf<Quest>().apply {
-            try {
-                val array = JSONArray(prefs.getString("quests", "[]") ?: "[]")
-                for (i in 0 until array.length()) {
-                    val item = array.getJSONObject(i)
-                    add(Quest(item.optLong("id"), item.optString("title"), item.optString("note"), item.optString("place"), item.optBoolean("done")))
-                }
-            } catch (_: Exception) { }
-        }
-    }
-    fun save() {
-        val array = JSONArray()
-        quests.forEach { q ->
-            array.put(JSONObject().apply {
-                put("id", q.id); put("title", q.title); put("note", q.note)
-                put("place", q.place); put("done", q.done)
-            })
-        }
-        prefs.edit().putString("quests", array.toString()).apply()
-    }
+    val scope = rememberCoroutineScope()
+    var quests by remember { mutableStateOf(readLocal(context)) }
+    var householdId by remember { mutableStateOf<String?>(null) }
+    var inviteCode by remember { mutableStateOf("") }
+    var joinCode by remember { mutableStateOf("") }
+    var showJoin by remember { mutableStateOf(false) }
     var showDialog by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Quest?>(null) }
     var showDone by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(true) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    var localCount by remember { mutableIntStateOf(readLocal(context).size) }
+    var showImport by remember { mutableStateOf(false) }
+
+    fun refreshCloud() {
+        val id = householdId ?: return
+        scope.launch {
+            try {
+                quests = cloudQuests(CloudApi.loadQuests(context, id))
+                error = ""
+            } catch (e: Exception) { error = e.message ?: "Synchronizace se nezdařila." }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        try {
+            val home = CloudApi.household(context)
+            if (home != null) {
+                householdId = home.first
+                inviteCode = home.second
+                quests = cloudQuests(CloudApi.loadQuests(context, home.first))
+                localCount = CloudApi.localQuests(context).length()
+                showImport = localCount > 0
+            } else {
+                localCount = CloudApi.localQuests(context).length()
+            }
+        } catch (e: Exception) {
+            error = "Připojení ke cloudu se nezdařilo: " + (e.message ?: "zkus to znovu")
+        }
+        loading = false
+    }
+
+    LaunchedEffect(householdId) {
+        val id = householdId ?: return@LaunchedEffect
+        while (true) {
+            try {
+                quests = cloudQuests(CloudApi.loadQuests(context, id))
+                error = ""
+            } catch (e: Exception) {
+                error = e.message ?: "Synchronizace se nezdařila."
+            }
+            delay(5000)
+        }
+    }
+
+    fun saveQuest(title: String, note: String, place: String) {
+        val old = editing
+        val home = householdId
+        if (home == null) {
+            quests = if (old == null) quests + Quest(System.currentTimeMillis().toString(), title, note, place)
+                else quests.map { if (it.id == old.id) old.copy(title = title, note = note, place = place) else it }
+            saveLocal(context, quests)
+            showDialog = false
+            return
+        }
+        scope.launch {
+            busy = true
+            try {
+                if (old == null) CloudApi.addQuest(context, home, title, note, place)
+                else CloudApi.updateQuest(context, old.id, title, note, place, old.done)
+                quests = cloudQuests(CloudApi.loadQuests(context, home))
+                showDialog = false
+                error = ""
+            } catch (e: Exception) { error = e.message ?: "Úkol se nepodařilo uložit." }
+            busy = false
+        }
+    }
 
     MaterialTheme(colorScheme = darkColorScheme(primary = Pink, background = Navy, surface = Panel, onBackground = Soft, onSurface = Soft)) {
         Scaffold(
@@ -83,20 +168,109 @@ fun HomeQuestApp() {
             }
         ) { padding ->
             Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp)) {
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(20.dp))
                 Text("HOME QUEST", color = Pink, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
                 Text("Domácí mise", color = Soft, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
-                Text("Každý splněný úkol se počítá.", color = Muted, fontSize = 14.sp)
-                Spacer(Modifier.height(22.dp))
+                Text("Dva hráči. Jeden společný seznam úkolů.", color = Muted, fontSize = 14.sp)
+                Spacer(Modifier.height(16.dp))
+
+                if (householdId == null) {
+                    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                            Text("Sdílená domácnost", color = Soft, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            Text("Vytvoř domácnost a pošli manželce pozvánkový kód. Nebo se připoj k domácnosti, kterou už někdo vytvořil.", color = Muted, fontSize = 13.sp)
+                            Button(onClick = {
+                                scope.launch {
+                                    busy = true
+                                    try {
+                                        val home = CloudApi.createHousehold(context)
+                                        householdId = home.first
+                                        inviteCode = home.second
+                                        localCount = CloudApi.localQuests(context).length()
+                                        showImport = localCount > 0
+                                        error = ""
+                                    } catch (e: Exception) { error = e.message ?: "Domácnost se nepodařilo vytvořit." }
+                                    busy = false
+                                }
+                            }, enabled = !busy, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Pink, contentColor = Navy)) {
+                                Text("Vytvořit naši domácnost")
+                            }
+                            OutlinedButton(onClick = { showJoin = !showJoin }, modifier = Modifier.fillMaxWidth()) {
+                                Text(if (showJoin) "Zavřít připojení kódem" else "Mám pozvánkový kód")
+                            }
+                            if (showJoin) {
+                                OutlinedTextField(value = joinCode, onValueChange = { joinCode = it.uppercase().take(8) },
+                                    label = { Text("Pozvánkový kód") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                Button(onClick = {
+                                    scope.launch {
+                                        busy = true
+                                        try {
+                                            val home = CloudApi.joinHousehold(context, joinCode)
+                                            householdId = home.first
+                                            inviteCode = home.second
+                                            localCount = CloudApi.localQuests(context).length()
+                                            showImport = localCount > 0
+                                            error = ""
+                                        } catch (e: Exception) { error = e.message ?: "Kód se nepodařilo použít." }
+                                        busy = false
+                                    }
+                                }, enabled = !busy && joinCode.length >= 6, modifier = Modifier.fillMaxWidth()) {
+                                    Text("Připojit se")
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                } else {
+                    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("VAŠE SPOLEČNÁ DOMÁCNOST", color = Green, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                Text("● synchronizace", color = Green, fontSize = 11.sp)
+                            }
+                            Spacer(Modifier.height(5.dp))
+                            Text("Kód pro manželku: " + inviteCode, color = Soft, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
+                            Text("Na jejím telefonu zvolí „Mám pozvánkový kód“.", color = Muted, fontSize = 12.sp)
+                            if (showImport) {
+                                Spacer(Modifier.height(9.dp))
+                                Text("Na tomto telefonu je ještě " + localCount + " původních úkolů.", color = Soft, fontSize = 13.sp)
+                                TextButton(onClick = {
+                                    scope.launch {
+                                        busy = true
+                                        try {
+                                            CloudApi.importLocal(context, householdId!!, CloudApi.localQuests(context))
+                                            CloudApi.clearLocal(context)
+                                            localCount = 0
+                                            showImport = false
+                                            quests = cloudQuests(CloudApi.loadQuests(context, householdId!!))
+                                            error = ""
+                                        } catch (e: Exception) { error = e.message ?: "Přenos úkolů se nezdařil." }
+                                        busy = false
+                                    }
+                                }, enabled = !busy) { Text("Přenést původní úkoly do domácnosti", color = Pink) }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                }
+
+                if (error.isNotBlank()) {
+                    Text(error, color = Color(0xFFFFA6B8), fontSize = 12.sp)
+                    Spacer(Modifier.height(8.dp))
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    FilterChip(selected = !showDone, onClick = { showDone = false }, label = { Text("Aktivní (${quests.count { !it.done }})") },
+                    FilterChip(selected = !showDone, onClick = { showDone = false }, label = { Text("Aktivní (" + quests.count { !it.done } + ")") },
                         colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Pink, selectedLabelColor = Navy))
-                    FilterChip(selected = showDone, onClick = { showDone = true }, label = { Text("Hotové (${quests.count { it.done }})") },
+                    FilterChip(selected = showDone, onClick = { showDone = true }, label = { Text("Hotové (" + quests.count { it.done } + ")") },
                         colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Pink, selectedLabelColor = Navy))
                 }
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(10.dp))
                 val visible = quests.filter { it.done == showDone }.sortedByDescending { it.id }
-                if (visible.isEmpty()) {
+                if (loading) {
+                    Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = Pink)
+                    }
+                } else if (visible.isEmpty()) {
                     Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(if (showDone) "Zatím žádné splněné mise" else "Zatím tu nic není", color = Soft, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
@@ -109,12 +283,30 @@ fun HomeQuestApp() {
                         items(visible, key = { it.id }) { quest ->
                             QuestCard(quest,
                                 onDone = {
-                                    val index = quests.indexOfFirst { it.id == quest.id }
-                                    if (index >= 0) quests[index] = quest.copy(done = !quest.done)
-                                    save()
+                                    val home = householdId
+                                    if (home == null) {
+                                        quests = quests.map { if (it.id == quest.id) it.copy(done = !it.done) else it }
+                                        saveLocal(context, quests)
+                                    } else scope.launch {
+                                        try {
+                                            CloudApi.updateQuest(context, quest.id, quest.title, quest.note, quest.place, !quest.done)
+                                            quests = cloudQuests(CloudApi.loadQuests(context, home))
+                                        } catch (e: Exception) { error = e.message ?: "Změnu se nepodařilo uložit." }
+                                    }
                                 },
                                 onEdit = { editing = quest; showDialog = true },
-                                onDelete = { quests.removeAll { it.id == quest.id }; save() }
+                                onDelete = {
+                                    val home = householdId
+                                    if (home == null) {
+                                        quests = quests.filterNot { it.id == quest.id }
+                                        saveLocal(context, quests)
+                                    } else scope.launch {
+                                        try {
+                                            CloudApi.deleteQuest(context, quest.id)
+                                            quests = cloudQuests(CloudApi.loadQuests(context, home))
+                                        } catch (e: Exception) { error = e.message ?: "Úkol se nepodařilo smazat." }
+                                    }
+                                }
                             )
                         }
                     }
@@ -122,15 +314,8 @@ fun HomeQuestApp() {
             }
         }
         if (showDialog) {
-            QuestDialog(editing, onDismiss = { showDialog = false }) { title, note, place ->
-                val old = editing
-                if (old == null) quests.add(Quest(System.currentTimeMillis(), title, note, place))
-                else {
-                    val index = quests.indexOfFirst { it.id == old.id }
-                    if (index >= 0) quests[index] = old.copy(title = title, note = note, place = place)
-                }
-                save()
-                showDialog = false
+            QuestDialog(editing, busy, onDismiss = { showDialog = false }) { title, note, place ->
+                saveQuest(title, note, place)
             }
         }
     }
@@ -145,10 +330,10 @@ private fun QuestCard(quest: Quest, onDone: () -> Unit, onEdit: () -> Unit, onDe
                     Text(quest.title, color = if (quest.done) Muted else Soft, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                     if (quest.place.isNotBlank()) {
                         Spacer(Modifier.height(4.dp))
-                        Text("⌖  ${quest.place}", color = Pink, fontSize = 12.sp)
+                        Text("⌖  " + quest.place, color = Pink, fontSize = 12.sp)
                     }
                 }
-                IconButton(onClick = onDone) { Icon(Icons.Default.Check, contentDescription = "Splnit úkol", tint = if (quest.done) Color(0xFF76D7A5) else Pink) }
+                IconButton(onClick = onDone) { Icon(Icons.Default.Check, contentDescription = "Splnit úkol", tint = if (quest.done) Green else Pink) }
             }
             if (quest.note.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
@@ -163,7 +348,7 @@ private fun QuestCard(quest: Quest, onDone: () -> Unit, onEdit: () -> Unit, onDe
 }
 
 @Composable
-private fun QuestDialog(initial: Quest?, onDismiss: () -> Unit, onSave: (String, String, String) -> Unit) {
+private fun QuestDialog(initial: Quest?, busy: Boolean, onDismiss: () -> Unit, onSave: (String, String, String) -> Unit) {
     var title by remember(initial) { mutableStateOf(initial?.title ?: "") }
     var note by remember(initial) { mutableStateOf(initial?.note ?: "") }
     var place by remember(initial) { mutableStateOf(initial?.place ?: "") }
@@ -179,7 +364,7 @@ private fun QuestDialog(initial: Quest?, onDismiss: () -> Unit, onSave: (String,
                 OutlinedTextField(value = place, onValueChange = { place = it }, label = { Text("Místo (nepovinné)") }, singleLine = true)
             }
         },
-        confirmButton = { TextButton(onClick = { if (title.isNotBlank()) onSave(title.trim(), note.trim(), place.trim()) }, enabled = title.isNotBlank()) { Text("Uložit", color = Pink) } },
+        confirmButton = { TextButton(onClick = { if (title.isNotBlank()) onSave(title.trim(), note.trim(), place.trim()) }, enabled = title.isNotBlank() && !busy) { Text("Uložit", color = Pink) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Zrušit", color = Muted) } }
     )
 }
