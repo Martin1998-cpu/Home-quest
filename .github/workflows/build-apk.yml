@@ -28,7 +28,7 @@ jobs:
           unzip -q /tmp/gradle.zip -d /tmp
           echo "/tmp/gradle-8.9/bin" >> "$GITHUB_PATH"
       - name: Build APK
-        run: gradle -p home_quest assembleDebug
+        run: timeout 6m gradle --no-daemon --console=plain --stacktrace -p home_quest assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: Home-Quest-APK
