@@ -456,7 +456,7 @@ fun HomeQuestApp() {
                     ShoppingListScreen(
                         modifier = Modifier.weight(1f),
                         householdAvailable = householdId != null,
-                        items = shoppingItems,
+                        entries = shoppingItems,
                         inputValue = shoppingInput,
                         loading = shoppingLoading,
                         busy = shoppingBusy,
