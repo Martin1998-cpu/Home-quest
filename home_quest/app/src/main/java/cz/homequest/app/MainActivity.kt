@@ -16,6 +16,9 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -101,6 +104,11 @@ fun HomeQuestApp() {
     var error by remember { mutableStateOf("") }
     var localCount by remember { mutableIntStateOf(readLocal(context).size) }
     var showImport by remember { mutableStateOf(false) }
+    var selectedTab by remember { mutableIntStateOf(0) } // 0 = úkoly, 1 = nákupní seznam, 2 = nastavení
+    var shoppingItems by remember { mutableStateOf<List<ShoppingItem>>(emptyList()) }
+    var shoppingInput by remember { mutableStateOf("") }
+    var shoppingLoading by remember { mutableStateOf(false) }
+    var shoppingBusy by remember { mutableStateOf(false) }
 
     fun refreshCloud() {
         val id = householdId ?: return
@@ -175,22 +183,124 @@ fun HomeQuestApp() {
         }
     }
 
+
+    LaunchedEffect(householdId, selectedTab) {
+        val id = householdId ?: return@LaunchedEffect
+        if (selectedTab != 1) return@LaunchedEffect
+        shoppingLoading = true
+        while (true) {
+            try {
+                val rows = CloudApi.loadShoppingItems(context, id)
+                shoppingItems = (0 until rows.length()).map { index ->
+                    val row = rows.getJSONObject(index)
+                    ShoppingItem(row.optString("id"), row.optString("item"), row.optBoolean("checked"))
+                }
+                error = ""
+            } catch (e: Exception) {
+                error = e.message ?: "Nákupní seznam se nepodařilo načíst."
+            }
+            shoppingLoading = false
+            delay(5000)
+        }
+    }
+
+    fun addShoppingItem() {
+        val id = householdId ?: return
+        val value = shoppingInput.trim()
+        if (value.isBlank()) return
+        scope.launch {
+            shoppingBusy = true
+            try {
+                CloudApi.addShoppingItem(context, id, value)
+                shoppingInput = ""
+                val rows = CloudApi.loadShoppingItems(context, id)
+                shoppingItems = (0 until rows.length()).map { index ->
+                    val row = rows.getJSONObject(index)
+                    ShoppingItem(row.optString("id"), row.optString("item"), row.optBoolean("checked"))
+                }
+                error = ""
+            } catch (e: Exception) { error = e.message ?: "Položku se nepodařilo přidat." }
+            shoppingBusy = false
+        }
+    }
+
+    fun toggleShoppingItem(item: ShoppingItem) {
+        scope.launch {
+            shoppingBusy = true
+            try {
+                CloudApi.updateShoppingItem(context, item.id, !item.checked)
+                val id = householdId ?: return@launch
+                val rows = CloudApi.loadShoppingItems(context, id)
+                shoppingItems = (0 until rows.length()).map { index ->
+                    val row = rows.getJSONObject(index)
+                    ShoppingItem(row.optString("id"), row.optString("item"), row.optBoolean("checked"))
+                }
+                error = ""
+            } catch (e: Exception) { error = e.message ?: "Stav položky se nepodařilo změnit." }
+            shoppingBusy = false
+        }
+    }
+
+    fun deleteShoppingItem(item: ShoppingItem) {
+        scope.launch {
+            shoppingBusy = true
+            try {
+                CloudApi.deleteShoppingItem(context, item.id)
+                val id = householdId ?: return@launch
+                val rows = CloudApi.loadShoppingItems(context, id)
+                shoppingItems = (0 until rows.length()).map { index ->
+                    val row = rows.getJSONObject(index)
+                    ShoppingItem(row.optString("id"), row.optString("item"), row.optBoolean("checked"))
+                }
+                error = ""
+            } catch (e: Exception) { error = e.message ?: "Položku se nepodařilo smazat." }
+            shoppingBusy = false
+        }
+    }
+
     MaterialTheme(colorScheme = darkColorScheme(primary = Pink, background = Navy, surface = Panel, onBackground = Soft, onSurface = Soft)) {
         Scaffold(
             containerColor = Navy,
+            bottomBar = {
+                NavigationBar(containerColor = Panel) {
+                    NavigationBarItem(
+                        selected = selectedTab == 2,
+                        onClick = { selectedTab = 2 },
+                        icon = { Icon(Icons.Default.Settings, contentDescription = "Nastavení") },
+                        label = { Text("Nastavení") }
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == 0,
+                        onClick = { selectedTab = 0 },
+                        icon = { Icon(Icons.Default.Home, contentDescription = "Úkoly") },
+                        label = { Text("Úkoly") }
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == 1,
+                        onClick = { selectedTab = 1 },
+                        icon = { Icon(Icons.Default.ShoppingCart, contentDescription = "Nákupní seznam") },
+                        label = { Text("Nákupy") }
+                    )
+                }
+            },
             floatingActionButton = {
-                FloatingActionButton(onClick = { editing = null; showDialog = true }, containerColor = Pink, contentColor = Navy) {
-                    Icon(Icons.Default.Add, contentDescription = "Přidat úkol")
+                if (selectedTab == 0) {
+                    FloatingActionButton(onClick = { editing = null; showDialog = true }, containerColor = Pink, contentColor = Navy) {
+                        Icon(Icons.Default.Add, contentDescription = "Přidat úkol")
+                    }
                 }
             }
         ) { padding ->
             Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp)) {
                 Spacer(Modifier.height(20.dp))
                 Text("HOME QUEST", color = Pink, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
-                Text("Domácí mise", color = Soft, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
-                Text("Dva hráči. Jeden společný seznam úkolů.", color = Muted, fontSize = 14.sp)
+                Text(
+                    when (selectedTab) { 1 -> "Nákupní seznam"; 2 -> "Nastavení"; else -> "Domácí mise" },
+                    color = Soft, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold
+                )
                 Spacer(Modifier.height(16.dp))
 
+                if (selectedTab == 2) {
                 if (householdId == null) {
                     Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
                         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -271,6 +381,8 @@ fun HomeQuestApp() {
                     Spacer(Modifier.height(12.dp))
                 }
 
+                }
+                if (selectedTab == 0) {
                 if (error.isNotBlank()) {
                     Text(error, color = Color(0xFFFFA6B8), fontSize = 12.sp)
                     Spacer(Modifier.height(8.dp))
@@ -330,6 +442,23 @@ fun HomeQuestApp() {
                             )
                         }
                     }
+                }
+                } else if (selectedTab == 1) {
+                    if (error.isNotBlank()) {
+                        Text(error, color = Color(0xFFFFA6B8), fontSize = 12.sp)
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    ShoppingListScreen(
+                        householdAvailable = householdId != null,
+                        items = shoppingItems,
+                        inputValue = shoppingInput,
+                        loading = shoppingLoading,
+                        busy = shoppingBusy,
+                        onInputChange = { shoppingInput = it },
+                        onAdd = { addShoppingItem() },
+                        onToggle = { toggleShoppingItem(it) },
+                        onDelete = { deleteShoppingItem(it) }
+                    )
                 }
             }
         }
