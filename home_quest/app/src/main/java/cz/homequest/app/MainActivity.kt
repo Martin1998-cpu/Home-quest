@@ -385,8 +385,6 @@ fun HomeQuestApp() {
                     Spacer(Modifier.height(8.dp))
                 }
                 }
-
-                }
                 if (selectedTab == 0) {
                 if (error.isNotBlank()) {
                     Text(error, color = Color(0xFFFFA6B8), fontSize = 12.sp)
