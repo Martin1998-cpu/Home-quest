@@ -115,7 +115,7 @@ fun ShoppingListScreen(
                                     textDecoration = if (entry.checked) TextDecoration.LineThrough else TextDecoration.None
                                 )
                                 IconButton(onClick = { onDelete(entry) }) {
-                                    Icon(Icons.Default.Delete, contentDescription = "Smazat položku", tint = Muted)
+                                    Icon(Icons.Default.Delete, contentDescription = "Smazat položku", tint = ShoppingMuted)
                                 }
                             }
                         }
