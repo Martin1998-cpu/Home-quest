@@ -25,7 +25,7 @@ object CloudApi {
             .apply()
     }
 
-    private suspend fun raw(context: Context, method: String, path: String, body: String? = null, bearer: String? = null): String =
+    private suspend fun raw(context: Context, method: String, path: String, body: String? = null, bearer: String? = null, prefer: String? = null): String =
         withContext(Dispatchers.IO) {
             val connection = (URL(BASE + path).openConnection() as HttpURLConnection)
             try {
@@ -35,6 +35,7 @@ object CloudApi {
                 connection.setRequestProperty("apikey", KEY)
                 connection.setRequestProperty("Authorization", "Bearer " + (bearer ?: token(context) ?: KEY))
                 connection.setRequestProperty("Accept", "application/json")
+                if (!prefer.isNullOrBlank()) connection.setRequestProperty("Prefer", prefer)
                 if (body != null) {
                     connection.doOutput = true
                     connection.setRequestProperty("Content-Type", "application/json")
