@@ -144,6 +144,26 @@ object CloudApi {
         return try { JSONArray(prefs.getString("quests", "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
     }
 
+    suspend fun registerPushToken(context: Context, householdId: String, pushToken: String) {
+        val userId = ensureSession(context)
+        val item = JSONObject()
+            .put("token", pushToken)
+            .put("user_id", userId)
+            .put("household_id", householdId)
+            .put("platform", "android")
+        raw(context, "POST", "/rest/v1/device_tokens?on_conflict=token", item.toString(),
+            prefer = "resolution=merge-duplicates,return=minimal")
+        prefs(context).edit().putString("household_id", householdId).apply()
+    }
+
+    suspend fun notifyHousehold(context: Context, householdId: String, title: String, body: String) {
+        val payload = JSONObject()
+            .put("household_id", householdId)
+            .put("title", title)
+            .put("body", body)
+        raw(context, "POST", "/functions/v1/send-quest-notification", payload.toString())
+    }
+
     fun clearLocal(context: Context) {
         context.getSharedPreferences("home_quest_local", Context.MODE_PRIVATE).edit().putString("quests", "[]").apply()
     }
