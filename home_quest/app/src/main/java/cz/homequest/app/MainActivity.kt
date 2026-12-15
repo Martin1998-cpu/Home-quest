@@ -279,7 +279,7 @@ fun HomeQuestApp() {
                         selected = selectedTab == 1,
                         onClick = { selectedTab = 1 },
                         icon = { Icon(Icons.Default.ShoppingCart, contentDescription = "Nákupní seznam") },
-                        label = { Text("Nákupy") }
+                        label = { Text("Nákupní seznam") }
                     )
                 }
             },
@@ -379,6 +379,11 @@ fun HomeQuestApp() {
                         }
                     }
                     Spacer(Modifier.height(12.dp))
+                }
+                if (error.isNotBlank()) {
+                    Text(error, color = Color(0xFFFFA6B8), fontSize = 12.sp)
+                    Spacer(Modifier.height(8.dp))
+                }
                 }
 
                 }
