@@ -12,18 +12,25 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+private val ShoppingPanel = Color(0xFF1B2342)
+private val ShoppingPink = Color(0xFFFF6B9A)
+private val ShoppingSoft = Color(0xFFE9EAF3)
+private val ShoppingMuted = Color(0xFFAAB0C8)
+private val ShoppingNavy = Color(0xFF10152D)
+
 data class ShoppingItem(val id: String, val item: String, val checked: Boolean)
 
 @Composable
 fun ShoppingListScreen(
     householdAvailable: Boolean,
-    items: List<ShoppingItem>,
+    entries: List<ShoppingItem>,
     inputValue: String,
     loading: Boolean,
     busy: Boolean,
@@ -37,16 +44,16 @@ fun ShoppingListScreen(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = Panel)
+                colors = CardDefaults.cardColors(containerColor = ShoppingPanel)
             ) {
                 Column(Modifier.padding(18.dp)) {
-                    Text("Nejdřív nastav domácnost", color = Soft, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text("Nejdřív nastav domácnost", color = ShoppingSoft, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(6.dp))
-                    Text("Vytvoř nebo připoj domácnost v Nastavení. Potom bude nákupní seznam společný pro oba telefony.", color = Muted, fontSize = 13.sp)
+                    Text("Vytvoř nebo připoj domácnost v Nastavení. Potom bude nákupní seznam společný pro oba telefony.", color = ShoppingMuted, fontSize = 13.sp)
                 }
             }
         } else {
-            Text("Společný seznam pro vaši domácnost.", color = Muted, fontSize = 13.sp)
+            Text("Společný seznam pro vaši domácnost.", color = ShoppingMuted, fontSize = 13.sp)
             Spacer(Modifier.height(14.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
@@ -61,22 +68,22 @@ fun ShoppingListScreen(
                 FilledIconButton(
                     onClick = onAdd,
                     enabled = inputValue.isNotBlank() && !busy,
-                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = Pink, contentColor = Navy)
+                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = ShoppingPink, contentColor = ShoppingNavy)
                 ) {
                     Icon(Icons.Default.Add, contentDescription = "Přidat položku")
                 }
             }
             Spacer(Modifier.height(12.dp))
-            if (loading && items.isEmpty()) {
+            if (loading && entries.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = Pink)
+                    CircularProgressIndicator(color = ShoppingPink)
                 }
-            } else if (items.isEmpty()) {
+            } else if (entries.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("Seznam je zatím prázdný", color = Soft, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Seznam je zatím prázdný", color = ShoppingSoft, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(6.dp))
-                        Text("Přidej první položku a zobrazí se i na druhém telefonu.", color = Muted, fontSize = 13.sp)
+                        Text("Přidej první položku a zobrazí se i na druhém telefonu.", color = ShoppingMuted, fontSize = 13.sp)
                     }
                 }
             } else {
@@ -85,11 +92,11 @@ fun ShoppingListScreen(
                     verticalArrangement = Arrangement.spacedBy(9.dp),
                     contentPadding = PaddingValues(bottom = 16.dp)
                 ) {
-                    items(items, key = { it.id }) { entry ->
+                    items(entries, key = { it.id }) { entry ->
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(14.dp),
-                            colors = CardDefaults.cardColors(containerColor = Panel)
+                            colors = CardDefaults.cardColors(containerColor = ShoppingPanel)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
@@ -98,12 +105,12 @@ fun ShoppingListScreen(
                                 Checkbox(
                                     checked = entry.checked,
                                     onCheckedChange = { onToggle(entry) },
-                                    colors = CheckboxDefaults.colors(checkedColor = Pink, uncheckedColor = Muted)
+                                    colors = CheckboxDefaults.colors(checkedColor = ShoppingPink, uncheckedColor = ShoppingMuted)
                                 )
                                 Text(
                                     entry.item,
                                     modifier = Modifier.weight(1f),
-                                    color = if (entry.checked) Muted else Soft,
+                                    color = if (entry.checked) ShoppingMuted else ShoppingSoft,
                                     fontSize = 15.sp,
                                     textDecoration = if (entry.checked) TextDecoration.LineThrough else TextDecoration.None
                                 )
