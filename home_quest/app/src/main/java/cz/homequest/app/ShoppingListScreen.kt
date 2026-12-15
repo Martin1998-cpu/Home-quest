@@ -29,6 +29,7 @@ data class ShoppingItem(val id: String, val item: String, val checked: Boolean)
 
 @Composable
 fun ShoppingListScreen(
+    modifier: Modifier = Modifier,
     householdAvailable: Boolean,
     entries: List<ShoppingItem>,
     inputValue: String,
@@ -39,7 +40,7 @@ fun ShoppingListScreen(
     onToggle: (ShoppingItem) -> Unit,
     onDelete: (ShoppingItem) -> Unit
 ) {
-    Column(Modifier.fillMaxSize()) {
+    Column(modifier.fillMaxSize()) {
         if (!householdAvailable) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -75,7 +76,7 @@ fun ShoppingListScreen(
             }
             Spacer(Modifier.height(12.dp))
             if (loading && entries.isEmpty()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = ShoppingPink)
                 }
             } else if (entries.isEmpty()) {
