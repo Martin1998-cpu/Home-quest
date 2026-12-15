@@ -1,6 +1,9 @@
 package cz.homequest.app
 
 import android.os.Bundle
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
@@ -27,6 +30,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import com.google.firebase.messaging.FirebaseMessaging
 
 private val Navy = Color(0xFF10152D)
 private val Panel = Color(0xFF1B2342)
@@ -40,6 +44,10 @@ data class Quest(val id: String, val title: String, val note: String, val place:
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 101)
+        }
         window.statusBarColor = android.graphics.Color.rgb(16, 21, 45)
         window.navigationBarColor = android.graphics.Color.rgb(16, 21, 45)
         setContent { HomeQuestApp() }
@@ -124,6 +132,11 @@ fun HomeQuestApp() {
 
     LaunchedEffect(householdId) {
         val id = householdId ?: return@LaunchedEffect
+        FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
+            scope.launch {
+                runCatching { CloudApi.registerPushToken(context, id, token) }
+            }
+        }
         while (true) {
             try {
                 quests = cloudQuests(CloudApi.loadQuests(context, id))
@@ -148,8 +161,12 @@ fun HomeQuestApp() {
         scope.launch {
             busy = true
             try {
-                if (old == null) CloudApi.addQuest(context, home, title, note, place)
-                else CloudApi.updateQuest(context, old.id, title, note, place, old.done)
+                if (old == null) {
+                    CloudApi.addQuest(context, home, title, note, place)
+                    runCatching { CloudApi.notifyHousehold(context, home, "Nový úkol v Home Quest", title) }
+                } else {
+                    CloudApi.updateQuest(context, old.id, title, note, place, old.done)
+                }
                 quests = cloudQuests(CloudApi.loadQuests(context, home))
                 showDialog = false
                 error = ""
@@ -290,6 +307,9 @@ fun HomeQuestApp() {
                                     } else scope.launch {
                                         try {
                                             CloudApi.updateQuest(context, quest.id, quest.title, quest.note, quest.place, !quest.done)
+                                            if (!quest.done) {
+                                                runCatching { CloudApi.notifyHousehold(context, home, "Úkol splněn", quest.title) }
+                                            }
                                             quests = cloudQuests(CloudApi.loadQuests(context, home))
                                         } catch (e: Exception) { error = e.message ?: "Změnu se nepodařilo uložit." }
                                     }
