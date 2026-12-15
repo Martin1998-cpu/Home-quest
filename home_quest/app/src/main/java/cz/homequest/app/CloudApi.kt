@@ -164,6 +164,31 @@ object CloudApi {
         raw(context, "POST", "/functions/v1/send-quest-notification", payload.toString())
     }
 
+
+    suspend fun loadShoppingItems(context: Context, householdId: String): JSONArray {
+        return JSONArray(raw(context, "GET", "/rest/v1/shopping_items?select=id,item,checked&household_id=eq." +
+            householdId + "&order=created_at.asc"))
+    }
+
+    suspend fun addShoppingItem(context: Context, householdId: String, item: String) {
+        val userId = ensureSession(context)
+        val body = JSONObject()
+            .put("household_id", householdId)
+            .put("item", item.trim())
+            .put("checked", false)
+            .put("created_by", userId)
+        raw(context, "POST", "/rest/v1/shopping_items", body.toString())
+    }
+
+    suspend fun updateShoppingItem(context: Context, id: String, checked: Boolean) {
+        val body = JSONObject().put("checked", checked)
+        raw(context, "PATCH", "/rest/v1/shopping_items?id=eq." + id, body.toString())
+    }
+
+    suspend fun deleteShoppingItem(context: Context, id: String) {
+        raw(context, "DELETE", "/rest/v1/shopping_items?id=eq." + id)
+    }
+
     fun clearLocal(context: Context) {
         context.getSharedPreferences("home_quest_local", Context.MODE_PRIVATE).edit().putString("quests", "[]").apply()
     }
