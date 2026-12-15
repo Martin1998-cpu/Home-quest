@@ -10,6 +10,8 @@ create table if not exists public.shopping_items (
 
 create index if not exists shopping_items_household_created_idx
   on public.shopping_items (household_id, created_at desc);
+create index if not exists shopping_items_created_by_idx
+  on public.shopping_items (created_by);
 
 alter table public.shopping_items enable row level security;
 grant select, insert, update, delete on public.shopping_items to authenticated;
