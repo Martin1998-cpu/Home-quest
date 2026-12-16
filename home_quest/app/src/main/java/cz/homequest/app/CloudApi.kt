@@ -25,32 +25,59 @@ object CloudApi {
             .apply()
     }
 
-    private suspend fun raw(context: Context, method: String, path: String, body: String? = null, bearer: String? = null, prefer: String? = null): String =
-        withContext(Dispatchers.IO) {
-            val connection = (URL(BASE + path).openConnection() as HttpURLConnection)
-            try {
-                connection.requestMethod = method
-                connection.connectTimeout = 15000
-                connection.readTimeout = 15000
-                connection.setRequestProperty("apikey", KEY)
-                connection.setRequestProperty("Authorization", "Bearer " + (bearer ?: token(context) ?: KEY))
-                connection.setRequestProperty("Accept", "application/json")
-                if (!prefer.isNullOrBlank()) connection.setRequestProperty("Prefer", prefer)
-                if (body != null) {
-                    connection.doOutput = true
+    private val refreshMutex = kotlinx.coroutines.sync.Mutex()
+
+    private suspend fun refreshSession(context: Context, failedAccess: String?): Boolean =
+        refreshMutex.withLock {
+            val currentAccess = token(context)
+            if (!failedAccess.isNullOrBlank() && !currentAccess.isNullOrBlank() && currentAccess != failedAccess) return@withLock true
+            val refresh = prefs(context).getString("refresh", null) ?: return@withLock false
+            withContext(Dispatchers.IO) {
+                val connection = URL(BASE + "/auth/v1/token?grant_type=refresh_token").openConnection() as HttpURLConnection
+                try {
+                    connection.requestMethod = "POST"
+                    connection.connectTimeout = 15000
+                    connection.readTimeout = 15000
+                    connection.setRequestProperty("apikey", KEY)
+                    connection.setRequestProperty("Authorization", "Bearer " + KEY)
                     connection.setRequestProperty("Content-Type", "application/json")
-                    connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-                }
-                val code = connection.responseCode
-                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-                val response = stream?.bufferedReader()?.use { it.readText() } ?: ""
-                if (code !in 200..299) throw IllegalStateException("Server (" + code + "): " + response.take(240))
-                response
-            } finally {
-                connection.disconnect()
+                    connection.doOutput = true
+                    connection.outputStream.use { it.write(JSONObject().put("refresh_token", refresh).toString().toByteArray(Charsets.UTF_8)) }
+                    val code = connection.responseCode
+                    if (code !in 200..299) return@withContext false
+                    val response = connection.inputStream.bufferedReader().use { it.readText() }
+                    saveSession(context, JSONObject(response))
+                    true
+                } catch (_: Exception) { false } finally { connection.disconnect() }
             }
         }
 
+    private suspend fun raw(context: Context, method: String, path: String, body: String? = null, bearer: String? = null, prefer: String? = null, allowRefresh: Boolean = true): String = withContext(Dispatchers.IO) {
+        val usedToken = bearer ?: token(context) ?: KEY
+        val connection = URL(BASE + path).openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = method
+            connection.connectTimeout = 15000
+            connection.readTimeout = 15000
+            connection.setRequestProperty("apikey", KEY)
+            connection.setRequestProperty("Authorization", "Bearer " + usedToken)
+            connection.setRequestProperty("Accept", "application/json")
+            if (!prefer.isNullOrBlank()) connection.setRequestProperty("Prefer", prefer)
+            if (body != null) {
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/json")
+                connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            }
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val response = stream?.bufferedReader()?.use { it.readText() } ?: ""
+            if (code == 401 && allowRefresh && bearer == null && path != "/auth/v1/token?grant_type=refresh_token" && refreshSession(context, usedToken)) {
+                return@withContext raw(context, method, path, body, token(context), prefer, false)
+            }
+            if (code !in 200..299) throw IllegalStateException("Server (" + code + "): " + response.take(240))
+            response
+        } finally { connection.disconnect() }
+    }
     suspend fun ensureSession(context: Context): String {
         val refresh = prefs(context).getString("refresh", null)
         if (!refresh.isNullOrBlank()) {
@@ -61,13 +88,11 @@ object CloudApi {
                 return refreshed.getJSONObject("user").getString("id")
             } catch (_: Exception) { }
         }
-        if (!token(context).isNullOrBlank()) {
-            try {
-                val me = JSONObject(raw(context, "GET", "/auth/v1/user"))
-                val id = me.optString("id")
-                prefs(context).edit().putString("user", id).apply()
-                return id
-            } catch (_: Exception) { }
+        if (!token(context).isNullOrBlank() || !refresh.isNullOrBlank()) {
+            val me = JSONObject(raw(context, "GET", "/auth/v1/user"))
+            val id = me.optString("id")
+            prefs(context).edit().putString("user", id).apply()
+            return id
         }
         val created = JSONObject(raw(context, "POST", "/auth/v1/signup", JSONObject().put("data", JSONObject()).toString(), KEY))
         saveSession(context, created)
@@ -187,6 +212,10 @@ object CloudApi {
 
     suspend fun deleteShoppingItem(context: Context, id: String) {
         raw(context, "DELETE", "/rest/v1/shopping_items?id=eq." + id)
+    }
+
+    suspend fun clearShoppingList(context: Context, householdId: String) {
+        raw(context, "DELETE", "/rest/v1/shopping_items?household_id=eq." + householdId)
     }
 
     fun clearLocal(context: Context) {
