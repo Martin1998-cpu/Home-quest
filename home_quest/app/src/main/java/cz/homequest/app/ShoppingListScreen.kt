@@ -38,7 +38,8 @@ fun ShoppingListScreen(
     onInputChange: (String) -> Unit,
     onAdd: () -> Unit,
     onToggle: (ShoppingItem) -> Unit,
-    onDelete: (ShoppingItem) -> Unit
+    onDelete: (ShoppingItem) -> Unit,
+    onClearAll: () -> Unit
 ) {
     Column(modifier.fillMaxSize()) {
         if (!householdAvailable) {
@@ -54,7 +55,12 @@ fun ShoppingListScreen(
                 }
             }
         } else {
-            Text("Společný seznam pro vaši domácnost.", color = ShoppingMuted, fontSize = 13.sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Společný seznam pro vaši domácnost.", color = ShoppingMuted, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                IconButton(onClick = onClearAll, enabled = entries.isNotEmpty() && !busy) {
+                    Icon(Icons.Default.Delete, contentDescription = "Vymazat celý nákupní seznam", tint = if (entries.isNotEmpty()) ShoppingPink else ShoppingMuted)
+                }
+            }
             Spacer(Modifier.height(14.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
