@@ -109,6 +109,7 @@ fun HomeQuestApp() {
     var shoppingInput by remember { mutableStateOf("") }
     var shoppingLoading by remember { mutableStateOf(false) }
     var shoppingBusy by remember { mutableStateOf(false) }
+    var showClearShoppingConfirm by remember { mutableStateOf(false) }
 
     fun refreshCloud() {
         val id = householdId ?: return
@@ -386,10 +387,6 @@ fun HomeQuestApp() {
                 }
                 }
                 if (selectedTab == 0) {
-                if (error.isNotBlank()) {
-                    Text(error, color = Color(0xFFFFA6B8), fontSize = 12.sp)
-                    Spacer(Modifier.height(8.dp))
-                }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     FilterChip(selected = !showDone, onClick = { showDone = false }, label = { Text("Aktivní (" + quests.count { !it.done } + ")") },
                         colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Pink, selectedLabelColor = Navy))
@@ -447,10 +444,6 @@ fun HomeQuestApp() {
                     }
                 }
                 } else if (selectedTab == 1) {
-                    if (error.isNotBlank()) {
-                        Text(error, color = Color(0xFFFFA6B8), fontSize = 12.sp)
-                        Spacer(Modifier.height(8.dp))
-                    }
                     ShoppingListScreen(
                         modifier = Modifier.weight(1f),
                         householdAvailable = householdId != null,
@@ -461,10 +454,44 @@ fun HomeQuestApp() {
                         onInputChange = { shoppingInput = it },
                         onAdd = { addShoppingItem() },
                         onToggle = { toggleShoppingItem(it) },
-                        onDelete = { deleteShoppingItem(it) }
+                        onDelete = { deleteShoppingItem(it) },
+                        onClearAll = { showClearShoppingConfirm = true }
                     )
                 }
             }
+        }
+        if (showClearShoppingConfirm) {
+            AlertDialog(
+                onDismissRequest = { if (!shoppingBusy) showClearShoppingConfirm = false },
+                containerColor = Panel,
+                title = { Text("Vymazat celý nákupní seznam?", color = Soft) },
+                text = { Text("Opravdu chceš odstranit celý nákupní seznam včetně již odškrtnutých položek?", color = Muted) },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            val id = householdId
+                            if (id != null) scope.launch {
+                                shoppingBusy = true
+                                try {
+                                    CloudApi.clearShoppingList(context, id)
+                                    shoppingItems = emptyList()
+                                    error = ""
+                                    showClearShoppingConfirm = false
+                                } catch (e: Exception) {
+                                    error = e.message ?: "Nákupní seznam se nepodařilo vymazat."
+                                }
+                                shoppingBusy = false
+                            }
+                        },
+                        enabled = !shoppingBusy
+                    ) { Text("Ano, vymazat", color = Pink) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showClearShoppingConfirm = false }, enabled = !shoppingBusy) {
+                        Text("Zrušit", color = Muted)
+                    }
+                }
+            )
         }
         if (showDialog) {
             QuestDialog(editing, busy, onDismiss = { showDialog = false }) { title, note, place ->
